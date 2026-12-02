@@ -2387,11 +2387,11 @@ ticket document (as does dired's q)."
   "Insert THREAD as an org subheading.
 Threads whose full `content' was prefetched show it; the rest
 show their summary with a not-fetched marker."
-  (insert (format "** %s %s (%s %s)\n"
-                  (zoho-desk--org-timestamp (alist-get 'createdTime thread))
+  (insert (format "** %s (%s %s) %s\n"
                   (zoho-desk--person-name (alist-get 'author thread) "unknown")
                   (or (alist-get 'channel thread) "?")
-                  (or (alist-get 'direction thread) "?"))
+                  (or (alist-get 'direction thread) "?")
+                  (zoho-desk--org-timestamp (alist-get 'createdTime thread)))
           ":PROPERTIES:\n"
           (format ":THREAD_ID: %s\n" (alist-get 'id thread))
           ":END:\n")
