@@ -1,0 +1,29 @@
+#+TITLE: kotlin-lsp layer
+
+Registers JetBrains' official Kotlin language server ([[https://github.com/Kotlin/kotlin-lsp][Kotlin/kotlin-lsp]]) as an =lsp-mode= client (server id =kotlin-lsp=, stdio transport) and disables the deprecated =kotlin-ls= (fwcd) client. Works alongside the stock =kotlin= layer, which still owns =kotlin-mode= and starts =lsp= in its hook.
+
+* Server install
+
+The standalone Linux build lives in =~/.local/opt/kotlin-server-<version>= with two symlinks:
+
+#+begin_src sh
+~/.local/opt/kotlin-lsp -> ~/.local/opt/kotlin-server-<version>
+~/.local/bin/kotlin-lsp -> ~/.local/opt/kotlin-lsp/bin/intellij-server
+#+end_src
+
+The archive bundles its own JetBrains Runtime, so system Java versions don't matter.
+
+* Updating
+
+Grab the Linux-x64 =tar.gz= link from the latest [[https://github.com/Kotlin/kotlin-lsp/releases][release]] body (hosted on download.jetbrains.com), then:
+
+#+begin_src sh
+tar xzf kotlin-server-<version>.tar.gz -C ~/.local/opt/
+ln -sfn ~/.local/opt/kotlin-server-<version> ~/.local/opt/kotlin-lsp
+#+end_src
+
+* Notes
+
+- Server JVM heap defaults to 2 GB; raise with =IJ_JAVA_OPTIONS=-Xmx4g= in the environment if a large Android project needs it.
+- Android Gradle Plugin support is experimental upstream; first open of a project triggers a Gradle import that can take minutes.
+- Project root must be the Gradle root (where =settings.gradle.kts= lives); fix a wrong pick with =lsp-workspace-folders-remove= / =lsp=.
