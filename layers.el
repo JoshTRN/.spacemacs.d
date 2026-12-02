@@ -31,6 +31,7 @@
    java
    (javascript :variables js2-mode-show-strict-warnings nil)
    kotlin
+   kotlin-lsp
    kubernetes
    llm-client
    (lsp :variables lsp-lens-enable t)
@@ -76,9 +77,7 @@
    themes-megapack
    treemacs
    ruby
-   (tree-sitter :variables
-                tree-sitter-langs '(groovy python javascript))
-   tree-sitter-queries
+   native-tree-sitter
    (typescript :variables
                javascript-backend 'lsp
                typescript-backend 'lsp

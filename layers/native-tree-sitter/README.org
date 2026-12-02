@@ -1,0 +1,24 @@
+#+TITLE: native-tree-sitter layer
+
+Replaces the external =elisp-tree-sitter= stack (old =tree-sitter= layer) with
+Emacs 31's built-in =treesit=.
+
+* How it works
+- =native-tree-sitter-remap-alist= maps base modes to built-in ts modes via
+  =major-mode-remap-alist=.
+- =native-tree-sitter-bridge-alist= carries Spacemacs wiring across for each ts
+  mode: leader keys via =spacemacs/inherit-leader-keys-from-parent-mode=, and
+  the base mode's =-hook= / =-local-vars-hook= functions (LSP backend, dap,
+  company, flycheck) re-run in the ts buffer.
+- =native-tree-sitter-excluded-hook-functions= lists base hook functions that
+  must not run outside their real mode (e.g. =js2-imenu-extras-mode=).
+
+* Grammars
+Installed to =~/.emacs.d/tree-sitter/= using the commits Emacs 31 pins per
+mode. =treesit-auto-install-grammar= is set to =always=, so a missing grammar
+builds itself on first use (needs =cc= and =git=).
+
+* Adding a language
+Add one pair to each alist above and check what the base mode's Spacemacs
+layer hangs on its hooks. No built-in ts mode exists for groovy, elm,
+haskell, kotlin, or scala.

@@ -266,7 +266,6 @@ resolves it back (`agent-shell-markdown--resolve-lang-mode')."
  helm-swoop-speed-or-color t
  jit-lock-chunk-size 5000
  tab-width 2
- tree-sitter-hl-use-font-lock-keywords nil
  treemacs-position 'right
  treemacs-width 50
  vterm-max-scrollback 100000
