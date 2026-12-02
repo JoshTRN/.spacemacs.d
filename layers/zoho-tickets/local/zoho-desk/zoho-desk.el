@@ -1177,6 +1177,8 @@ will come back.  Empty when no signature applies."
     (or (tabulated-list-get-id) (user-error "No ticket on this line")))
    ((bound-and-true-p zoho-desk-ticket-minor-mode)
     zoho-desk--ticket)
+   ((bound-and-true-p zoho-desk-local-files-mode)
+    (bound-and-true-p zoho-desk--local-files-ticket))
    (t nil)))
 
 (defvar zoho-desk--department nil
@@ -1996,6 +1998,7 @@ the sidebar back off the table window at `zoho-desk-sidebar-width'."
     (define-key map (kbd "C-c z g") #'zoho-desk-refresh-ticket)
     (define-key map (kbd "C-c z d") #'zoho-desk-tab-local-files)
     (define-key map (kbd "C-c z U") #'zoho-desk-upload-attachment)
+    (define-key map (kbd "C-c z S") #'zoho-desk-upload-staged)
     (define-key map (kbd "C-c z o") #'zoho-desk-browse-ticket)
     (define-key map (kbd "C-c z w") #'zoho-desk-copy-org-snippet)
     (define-key map (kbd "C-c z y") #'zoho-desk-copy-ticket-url)
@@ -2313,6 +2316,9 @@ until an entry is opened by hand (TAB on its heading)."
   (interactive)
   (zoho-desk--set-tab "Attachments"))
 
+(defvar-local zoho-desk--local-files-ticket nil
+  "Ticket alist behind this work-directory dired buffer.")
+
 (defvar-local zoho-desk--local-files-number nil
   "Ticket number whose work directory this dired buffer shows.")
 
@@ -2324,6 +2330,8 @@ until an entry is opened by hand (TAB on its heading)."
     (define-key map (kbd "C-c z 4") #'zoho-desk-tab-time-logs)
     (define-key map (kbd "C-c z 5") #'zoho-desk-tab-attachments)
     (define-key map (kbd "C-c z 6") #'zoho-desk-tab-local-files)
+    (define-key map (kbd "C-c z U") #'zoho-desk-upload-attachment)
+    (define-key map (kbd "C-c z S") #'zoho-desk-upload-staged)
     map)
   "Keymap of `zoho-desk-local-files-mode'.")
 
@@ -2341,13 +2349,16 @@ The window swaps to a dired of the directory wearing the same
 header-line tabs; selecting any other tab swaps back to the
 ticket document (as does dired's q)."
   (interactive)
-  (let* ((number (or zoho-desk--local-files-number
-                     (alist-get 'ticketNumber (zoho-desk--ticket-at-point))
+  (let* ((ticket (zoho-desk--ticket-at-point))
+         (number (or (alist-get 'ticketNumber ticket)
+                     zoho-desk--local-files-number
                      (user-error "No ticket here")))
          (buf (dired-noselect (zoho-desk--ensure-ticket-dir number))))
     (with-current-buffer buf
       (setq zoho-desk--current-tab 'local-files
-            zoho-desk--local-files-number number)
+            zoho-desk--local-files-number number
+            zoho-desk--local-files-ticket
+            (or ticket zoho-desk--local-files-ticket))
       (zoho-desk-local-files-mode 1)
       (revert-buffer))
     (pop-to-buffer-same-window buf)))
@@ -2449,10 +2460,12 @@ body holds the description and billing details."
 
 (defcustom zoho-desk-ticket-directory "~/zoho-tickets/"
   "Root of the per-ticket work directories.
-Each ticket gets <root>/<ticket number>/: attachments download
-into it, tracked by attachment id in its .attachments.json
-manifest, and its local-files/ subdirectory is left alone for own
-casework files.  `zoho-desk-ticket-files' jumps there."
+Each ticket gets <root>/<ticket number>/ whose layout is the
+attachment state: files dropped into staged/ (or staged/public/
+for customer-visible ones) upload on the next sweep and move to
+uploaded/, ticket attachments download into downloaded/, and
+everything else in the directory is scratch space the layer
+ignores.  `zoho-desk-ticket-files' jumps there."
   :type 'directory)
 
 (defun zoho-desk--ticket-dir (&optional number)
@@ -2465,56 +2478,56 @@ casework files.  `zoho-desk-ticket-files' jumps there."
                        (expand-file-name zoho-desk-ticket-directory)))))
 
 (defun zoho-desk--ensure-ticket-dir (&optional number)
-  "Return the ticket's work directory, creating it on first use."
+  "Return the ticket's work directory, creating its layout on first use."
   (let ((dir (zoho-desk--ticket-dir number)))
-    (make-directory (expand-file-name "local-files" dir) t)
+    (dolist (sub '("staged/public" "uploaded" "downloaded"))
+      (make-directory (expand-file-name sub dir) t))
+    (zoho-desk--migrate-ticket-dir dir)
     dir))
+
+(defun zoho-desk--migrate-ticket-dir (dir)
+  "Move DIR's retired .attachments.json manifest files into downloaded/."
+  (let ((manifest (expand-file-name ".attachments.json" dir)))
+    (when (file-exists-p manifest)
+      (dolist (name (ignore-errors
+                      (mapcar #'cdr
+                              (zoho-desk--parse-json
+                               (with-temp-buffer
+                                 (insert-file-contents manifest)
+                                 (buffer-string))))))
+        (when (stringp name)
+          (let ((file (expand-file-name name dir)))
+            (when (file-regular-p file)
+              (rename-file file
+                           (zoho-desk--unique-file
+                            (file-name-nondirectory name)
+                            (expand-file-name "downloaded" dir)))))))
+      (delete-file manifest))))
 
 (defun zoho-desk-ticket-files (&optional number)
   "Open dired in ticket NUMBER's (default the current one's) directory."
   (interactive)
   (dired (zoho-desk--ensure-ticket-dir number)))
 
-(defun zoho-desk--attachment-manifest (dir)
-  "Return DIR's attachment manifest, an alist of id symbol → filename."
-  (let ((file (expand-file-name ".attachments.json" dir)))
-    (when (file-exists-p file)
-      (ignore-errors
-        (zoho-desk--parse-json
-         (with-temp-buffer
-           (insert-file-contents file)
-           (buffer-string)))))))
+(defun zoho-desk--attachment-file (attachment dir)
+  "Return ATTACHMENT's local file under DIR, nil when not there.
+An attachment counts as present when a file of its name sits in
+downloaded/ or uploaded/; deleting the file makes the attachment
+downloadable again."
+  (let ((name (format "%s" (or (alist-get 'name attachment) "attachment"))))
+    (seq-find #'file-exists-p
+              (list (expand-file-name
+                     name (expand-file-name "downloaded" dir))
+                    (expand-file-name
+                     name (expand-file-name "uploaded" dir))))))
 
-(defun zoho-desk--attachment-manifest-save (dir manifest)
-  "Write MANIFEST to DIR's .attachments.json."
-  (let ((coding-system-for-write 'utf-8))
-    (write-region (json-encode manifest) nil
-                  (expand-file-name ".attachments.json" dir) nil 'silent)))
-
-(defun zoho-desk--attachment-file (attachment dir &optional manifest)
-  "Return ATTACHMENT's downloaded file under DIR, nil when not there.
-A manifest entry whose file was deleted counts as not there, so
-the attachment can be downloaded again."
-  (when-let* ((manifest (or manifest (zoho-desk--attachment-manifest dir)))
-              (name (alist-get (intern (format "%s" (alist-get 'id attachment)))
-                               manifest))
-              (file (expand-file-name name dir))
-              ((file-exists-p file)))
-    file))
-
-(defun zoho-desk--attachment-unique-file (name dir manifest id)
-  "Return a free path for attachment ID's NAME under DIR.
-NAME itself unless the manifest assigns it to another attachment
-or an unmanifested file (casework) already uses it; then name-2
-style variants."
+(defun zoho-desk--unique-file (name dir)
+  "Return a free path for NAME under DIR, name-2 style when taken."
   (let* ((base (file-name-sans-extension name))
          (ext (or (file-name-extension name t) ""))
          (candidate name)
          (n 1))
-    (while (let ((owner (car (rassoc candidate manifest))))
-             (if owner
-                 (not (equal (format "%s" owner) id))
-               (file-exists-p (expand-file-name candidate dir))))
+    (while (file-exists-p (expand-file-name candidate dir))
       (setq n (1+ n)
             candidate (format "%s-%d%s" base n ext)))
     (expand-file-name candidate dir)))
@@ -2561,12 +2574,11 @@ marker and open on RET instead of downloading."
   (insert "* Attachments\n")
   (if (null attachments)
       (insert "  No attachments.\n")
-    (let* ((dir (zoho-desk--ticket-dir number))
-           (manifest (zoho-desk--attachment-manifest dir)))
+    (let ((dir (zoho-desk--ticket-dir number)))
       (dolist (attachment attachments)
         (insert (zoho-desk--attachment-entry
                  attachment
-                 (zoho-desk--attachment-file attachment dir manifest)))))))
+                 (zoho-desk--attachment-file attachment dir)))))))
 
 (defun zoho-desk--add-attachment-entry (attachment downloaded)
   "Insert ATTACHMENT at the top of the rendered Attachments section."
@@ -2620,26 +2632,25 @@ marker and open on RET instead of downloading."
           (zoho-desk--protect-buffer))))))
 
 (defun zoho-desk-download-attachment-at-point (&optional force)
-  "Download the attachment on the current line into the ticket's directory.
-An attachment already there (per the directory's manifest) is
-opened instead; with FORCE (\\[universal-argument]) it is
-downloaded again over the existing file.  The download runs in
-the background and checkmarks the entry when it lands."
+  "Download the attachment on the current line into downloaded/.
+An attachment already in the ticket's work directory is opened
+instead; with FORCE (\\[universal-argument]) it is downloaded
+again over the existing file.  The download runs in the
+background and checkmarks the entry when it lands."
   (interactive "P")
   (let* ((attachment (or (zoho-desk--attachment-on-line)
                          (user-error "No attachment on this line")))
          (id (format "%s" (alist-get 'id attachment)))
          (name (format "%s" (or (alist-get 'name attachment) "attachment")))
          (dir (zoho-desk--ensure-ticket-dir))
-         (manifest (zoho-desk--attachment-manifest dir))
-         (existing (zoho-desk--attachment-file attachment dir manifest))
+         (existing (zoho-desk--attachment-file attachment dir))
          (ticket-id (alist-get 'id zoho-desk--ticket))
          (buf (current-buffer)))
     (if (and existing (not force))
         (find-file existing)
       (let ((file (or existing
-                      (zoho-desk--attachment-unique-file name dir manifest
-                                                         id))))
+                      (expand-file-name
+                       name (expand-file-name "downloaded" dir)))))
         (message "Zoho Desk: downloading %s …" name)
         (zoho-desk--request-async
          "GET" (format "/tickets/%s/attachments/%s/content" ticket-id id)
@@ -2651,12 +2662,6 @@ the background and checkmarks the entry when it lands."
             (t
              (let ((coding-system-for-write 'binary))
                (write-region data nil file nil 'silent))
-             ;; Re-read the manifest: another download may have
-             ;; written it while this one was in flight.
-             (let ((manifest (zoho-desk--attachment-manifest dir)))
-               (setf (alist-get (intern id) manifest)
-                     (file-name-nondirectory file))
-               (zoho-desk--attachment-manifest-save dir manifest))
              (when (buffer-live-p buf)
                (with-current-buffer buf
                  (when (equal ticket-id (alist-get 'id zoho-desk--ticket))
@@ -2695,35 +2700,155 @@ work directory (the prompt starts there)."
     (unless (file-regular-p file)
       (user-error "Zoho Desk: %s is not a regular file" file))
     (message "Zoho Desk: uploading %s …" name)
+    (zoho-desk--upload-progress-add file number)
     (pcase-let ((`(,method ,path . ,keys)
                  (zoho-desk--file-upload-spec
                   (format "/tickets/%s/attachments" ticket-id) file
                   (and public '(("isPublic" "true"))))))
       (apply #'zoho-desk--request-async method path
              (lambda (attachment err)
+               (zoho-desk--upload-progress-remove file)
                (if (or err (not (alist-get 'id attachment)))
                    (zoho-desk--announce-write-failure
                     (format "%s upload" name)
                     (or err "no attachment in response") buf)
-                 (let* ((dir (zoho-desk--ticket-dir number))
-                        (rel (file-relative-name (expand-file-name file)
-                                                 dir))
-                        (local (not (or (string-prefix-p ".." rel)
-                                        (file-name-absolute-p rel)))))
-                   (when local
-                     (let ((manifest (zoho-desk--attachment-manifest dir)))
-                       (setf (alist-get (intern (format "%s" (alist-get
-                                                              'id attachment)))
-                                        manifest)
-                             rel)
-                       (zoho-desk--attachment-manifest-save dir manifest)))
+                 (let ((dir (zoho-desk--ticket-dir number)))
+                   (zoho-desk--retire-staged-file file dir)
                    (when (buffer-live-p buf)
                      (with-current-buffer buf
                        (when (equal ticket-id
                                     (alist-get 'id zoho-desk--ticket))
-                         (zoho-desk--add-attachment-entry attachment local))))
+                         (zoho-desk--add-attachment-entry
+                          attachment
+                          (zoho-desk--attachment-file attachment dir)))))
                    (message "Zoho Desk: uploaded %s to #%s%s" name number
                             (if public " (public)" "")))))
+             keys))))
+
+(defun zoho-desk--retire-staged-file (file dir)
+  "Move FILE into DIR's uploaded/ when it sits in staged/."
+  (let ((rel (file-relative-name (expand-file-name file)
+                                 (expand-file-name "staged" dir))))
+    (when (and (not (string-prefix-p ".." rel))
+               (not (file-name-absolute-p rel))
+               (file-regular-p file))
+      (rename-file file
+                   (zoho-desk--unique-file (file-name-nondirectory file)
+                                           (expand-file-name "uploaded" dir))))))
+
+(defvar zoho-desk--staged-uploads nil
+  "Absolute file names whose staged upload is in flight.")
+
+(defvar zoho-desk--upload-progress nil
+  "In-flight uploads shown in the progress posframe: file → ticket number.")
+
+(defconst zoho-desk--upload-posframe-buffer " *zoho-desk uploads*"
+  "Buffer behind the upload progress posframe.")
+
+(defun zoho-desk--upload-progress-add (file number)
+  "Show FILE as uploading to ticket NUMBER in the progress posframe."
+  (push (cons file (format "%s" number)) zoho-desk--upload-progress)
+  (zoho-desk--upload-posframe-refresh))
+
+(defun zoho-desk--upload-progress-remove (file)
+  "Drop FILE from the progress posframe, hiding it when empty."
+  (setq zoho-desk--upload-progress
+        (assoc-delete-all file zoho-desk--upload-progress))
+  (zoho-desk--upload-posframe-refresh))
+
+(defun zoho-desk--upload-posframe-refresh ()
+  "Render the in-flight uploads in a top-right posframe, hide when none."
+  (when (and (require 'posframe nil t) (posframe-workable-p))
+    (ignore-errors
+      (if (null zoho-desk--upload-progress)
+          (posframe-hide zoho-desk--upload-posframe-buffer)
+        (let ((entries (reverse zoho-desk--upload-progress)))
+          (with-current-buffer
+              (get-buffer-create zoho-desk--upload-posframe-buffer)
+            (erase-buffer)
+            (dolist (number (delete-dups (mapcar #'cdr entries)))
+              (unless (bobp) (insert "\n"))
+              (insert (propertize (format "Uploading to #%s" number)
+                                  'face 'bold)
+                      "\n")
+              (dolist (entry entries)
+                (when (equal (cdr entry) number)
+                  (insert "  " (file-name-nondirectory (car entry)) "\n"))))))
+        (posframe-show zoho-desk--upload-posframe-buffer
+                       :poshandler #'posframe-poshandler-frame-top-right-corner
+                       :left-fringe 8
+                       :right-fringe 8
+                       :internal-border-width 1
+                       :internal-border-color
+                       (face-attribute 'shadow :foreground nil t))))))
+
+(defun zoho-desk--staged-files (dir)
+  "Return DIR's staged files, a list of (file . public) conses.
+Hidden, autosave and backup files are skipped, so sync tools'
+temporary files never upload."
+  (let (files)
+    (pcase-dolist (`(,sub . ,public) '(("staged" . nil)
+                                       ("staged/public" . t)))
+      (let ((subdir (expand-file-name sub dir)))
+        (when (file-directory-p subdir)
+          (dolist (file (directory-files subdir t "\\`[^.#]" t))
+            (when (and (file-regular-p file)
+                       (not (string-suffix-p "~" file)))
+              (push (cons file public) files))))))
+    (nreverse files)))
+
+(defun zoho-desk-upload-staged ()
+  "Upload every file staged in the ticket's work directory.
+Files in staged/ become agent-only attachments, files in
+staged/public/ customer-visible ones; each moves to uploaded/
+when its upload lands.  A sweep also runs whenever the ticket
+renders; files whose upload fails stay staged for the next one."
+  (interactive)
+  (let* ((ticket (or (zoho-desk--ticket-at-point)
+                     (user-error "No ticket here")))
+         (number (alist-get 'ticketNumber ticket))
+         (dir (zoho-desk--ensure-ticket-dir number))
+         (pending (seq-remove
+                   (lambda (staged)
+                     (member (car staged) zoho-desk--staged-uploads))
+                   (zoho-desk--staged-files dir))))
+    (if (null pending)
+        (when (called-interactively-p 'interactive)
+          (message "Zoho Desk: nothing staged for #%s" number))
+      (message "Zoho Desk: uploading %d staged file%s …"
+               (length pending) (if (cdr pending) "s" ""))
+      (pcase-dolist (`(,file . ,public) pending)
+        (zoho-desk--upload-staged-file ticket dir file public)))))
+
+(defun zoho-desk--upload-staged-file (ticket dir file public)
+  "Upload staged FILE to TICKET, moving it to DIR's uploaded/ on success."
+  (push file zoho-desk--staged-uploads)
+  (let* ((ticket-id (alist-get 'id ticket))
+         (number (alist-get 'ticketNumber ticket))
+         (name (file-name-nondirectory file))
+         (buf (or (and zoho-desk--ticket (current-buffer))
+                  (get-buffer (format "*zoho #%s*" number)))))
+    (zoho-desk--upload-progress-add file number)
+    (pcase-let ((`(,method ,path . ,keys)
+                 (zoho-desk--file-upload-spec
+                  (format "/tickets/%s/attachments" ticket-id) file
+                  (and public '(("isPublic" "true"))))))
+      (apply #'zoho-desk--request-async method path
+             (lambda (attachment err)
+               (setq zoho-desk--staged-uploads
+                     (delete file zoho-desk--staged-uploads))
+               (zoho-desk--upload-progress-remove file)
+               (if (or err (not (alist-get 'id attachment)))
+                   (zoho-desk--announce-write-failure
+                    (format "%s upload" name)
+                    (or err "no attachment in response") buf)
+                 (zoho-desk--retire-staged-file file dir)
+                 (when (buffer-live-p buf)
+                   (with-current-buffer buf
+                     (when (equal ticket-id (alist-get 'id zoho-desk--ticket))
+                       (zoho-desk--add-attachment-entry attachment t))))
+                 (message "Zoho Desk: uploaded %s to #%s%s" name number
+                          (if public " (public)" ""))))
              keys))))
 
 ;;;; Ticket fields
@@ -3432,7 +3557,10 @@ Cached images show immediately; the rest arrive in the background."
     (zoho-desk--protect-buffer)
     (zoho-desk--set-tab tab)
     (zoho-desk--fill-pending-time-log)
-    (zoho-desk--display-inline-images)))
+    (zoho-desk--display-inline-images)
+    (when (file-directory-p (zoho-desk--ticket-dir
+                             (alist-get 'ticketNumber ticket)))
+      (ignore-errors (zoho-desk-upload-staged)))))
 
 (defun zoho-desk-open-ticket-at-point ()
   "Open the ticket on the current list line."

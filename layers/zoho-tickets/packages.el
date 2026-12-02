@@ -133,6 +133,7 @@ Each entry is either:
       "b" 'zoho-desk-browse-ticket
       "F" 'zoho-desk-ticket-files
       "A" 'zoho-desk-upload-attachment
+      "U" 'zoho-desk-upload-staged
       "d" 'zoho-desk-select-department
       "s" 'zoho-desk-toggle-sidebar
       "q" 'zoho-desk-quit)
@@ -162,6 +163,7 @@ Each entry is either:
       "." 'zoho-desk-pick-executed-time
       "a" 'zoho-desk-add-email
       "A" 'zoho-desk-upload-attachment
+      "U" 'zoho-desk-upload-staged
       "ia" 'zoho-desk-attach-file
       "ii" 'zoho-desk-insert-image
       "ik" 'zoho-desk-refresh-session-cookie
@@ -197,4 +199,6 @@ Each entry is either:
       "gc" 'zoho-desk-tab-comments
       "gl" 'zoho-desk-tab-time-logs
       "ga" 'zoho-desk-tab-attachments
-      "gf" 'zoho-desk-tab-local-files)))
+      "gf" 'zoho-desk-tab-local-files
+      "A" 'zoho-desk-upload-attachment
+      "U" 'zoho-desk-upload-staged)))
