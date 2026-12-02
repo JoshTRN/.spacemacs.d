@@ -1475,6 +1475,27 @@ outright; prepending over its result keeps the chip colors."
        "</td></tr></tbody></table></div>"
        "<div title=\"sign_holder::end\"></div>"))
 
+;; Org -> pdf-tools: make `[[file:manual.pdf::413]]' land on page 413.
+;; Org's built-in handler (ol-docview.el) calls `doc-view-goto-page', which is
+;; inert in `pdf-view-mode', so a page-qualified link would open the file at
+;; page 1.  An `org-file-apps' entry whose cdr is a function is invoked as
+;; (funcall cmd file link) with the search option still attached to LINK, so
+;; the page can be recovered there.  `org-open-file' with in-emacs = 1 forces
+;; the plain Emacs path, so this does not recurse back into this handler.
+;; `org-file-apps' is a defcustom in org.el, so it is void until org loads.
+;; org-babel-do-load-languages above happens to load org before this point,
+;; but a bare add-to-list here would signal void-variable and abort the rest
+;; of this file if that ever stopped being true -- hence the eval-after-load.
+(with-eval-after-load 'org
+  (add-to-list 'org-file-apps
+               '("\\.pdf\\'" . (lambda (file link)
+                                 (let ((page (and (string-match "::\\([0-9]+\\)" link)
+                                                  (string-to-number (match-string 1 link)))))
+                                   (org-open-file file 1)
+                                   (when page
+                                     (cond ((derived-mode-p 'pdf-view-mode) (pdf-view-goto-page page))
+                                           ((derived-mode-p 'doc-view-mode) (doc-view-goto-page page)))))))))
+
 ;; Expose a named socket in GUI sessions so they can be inspected with
 ;; `emacsclient -s gui' (the plain "server" socket belongs to the daemon).
 ;; Sitting at the end of config.el, a live socket also proves the whole
