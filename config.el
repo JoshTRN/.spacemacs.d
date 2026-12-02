@@ -1318,8 +1318,6 @@ outright; prepending over its result keeps the chip colors."
      '(org-modern-time-inactive
        ((t (:foreground "#106e8d" :background "#162736")))))))
 
-(advice-add 'groovy-mode :after (lambda (&rest _) (tree-sitter-hl-mode -1)))
-
 (spacemacs/set-leader-keys "op" 'yank-media)
 
 (defun remove-mmd-header-ids ()
@@ -1504,3 +1502,5 @@ outright; prepending over its result keeps the chip colors."
   (setq server-name "gui")
   (unless (server-running-p)
     (server-start)))
+
+(add-hook 'agent-shell-mode-hook #'visual-fill-column-mode)
