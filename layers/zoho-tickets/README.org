@@ -14,20 +14,22 @@ Zoho Desk ticketing inside Emacs, via the Zoho Desk REST API
     time log is an org subheading
   - The Attachments tab lists the ticket's attachments with size,
     date and uploader. Every ticket has a work directory
-    (=zoho-desk-ticket-directory=/<ticket number>/): the *Local
-    Files* header tab (~, g f~ / ~, 6~) swaps the window to a dired
-    of it wearing the same tabs — any other tab (or ~q~) swaps back
-    to the ticket document. ~RET~ or a click on an attachment entry
-    downloads it there, a
-    hidden =.attachments.json= manifest maps attachment ids to the
-    saved files, and already-downloaded entries show a ✓ and open on
-    ~RET~ instead (~C-u RET~ re-downloads; deleting the file also
-    makes it downloadable again). The directory's =local-files/=
-    subfolder is never touched by the layer — own casework files go
-    there (or anywhere; only manifested files count as attachments).
-    ~, A~ uploads a file as a ticket attachment (agent-only by
-    default, ~C-u~ makes it customer-visible); uploads from inside
-    the work directory are manifested, so they list as ✓ right away
+    (=zoho-desk-ticket-directory=/<ticket number>/) whose layout is
+    the attachment state: anything dropped into =staged/= (or
+    =staged/public/= for customer-visible) is uploaded on the next
+    sweep and moved to =uploaded/=, ~RET~ or a click on an
+    attachment entry downloads it into =downloaded/=, and everything
+    else in the directory is scratch space the layer ignores. A
+    sweep runs whenever the ticket renders; ~, U~ runs one by hand.
+    A top-right posframe lists the in-flight uploads per ticket and
+    disappears when they land.
+    Entries whose name is in =downloaded/= or =uploaded/= show a ✓
+    and open on ~RET~ instead (~C-u RET~ re-downloads; deleting the
+    file makes it downloadable again). The *Local Files* header tab
+    (~, g f~ / ~, 6~) swaps the window to a dired of the work
+    directory wearing the same tabs — any other tab (or ~q~) swaps
+    back to the ticket document. ~, A~ uploads any file by prompt
+    (agent-only by default, ~C-u~ makes it customer-visible)
   - Incoming HTML (thread bodies, descriptions, comments) is
     converted to org markup via pandoc, so bold, tables, code
     blocks, lists and links keep their formatting on ingest
@@ -217,13 +219,15 @@ leader (~,~ or ~SPC m~) as well as =C-c z=:
 | ~, g w~ / ~, b~ | ~C-c z o~ | Open in browser                       |
 | ~, g f~    | ~C-c z d~    | Local Files tab: work directory as dired |
 | ~, A~      | ~C-c z U~    | Upload a file as ticket attachment (~C-u~: public) |
+| ~, U~      | ~C-c z S~    | Upload staged files (=staged/= → =uploaded/=) |
 | ~, r~      | ~C-c z g~    | Refresh ticket                           |
 
 The dashboard panes have leader keys too: sidebar ~, t~ toggle /
 ~, r~ refresh / ~, d~ department / ~, q~ quit; table ~, o~ open /
 ~, n~ / ~, p~ pages / ~, t~ time / ~, c i/o/k~ clock /
 ~, w~ snippet / ~, y~ url / ~, #~ number / ~, b~ browser /
-~, F~ ticket work directory / ~, A~ upload attachment.
+~, F~ ticket work directory / ~, A~ upload attachment /
+~, U~ upload staged files.
 
 Replies: the Email Thread section lists emails newest-first, with a
 =** Reply= subheading at the top — everything under that subheading
