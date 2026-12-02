@@ -81,6 +81,7 @@
 (declare-function org-time-stamp "org")
 (declare-function org-clock-sum-current-item "org-clock")
 (declare-function org-show-all "org")
+(declare-function org-overview "org")
 (declare-function org-fold-hide-subtree "org-fold")
 (declare-function outline-hide-subtree "outline")
 (declare-function org-display-inline-images "org")
@@ -2270,8 +2271,11 @@ that dired swaps the window back to the ticket document first."
                (overlay-put zoho-desk--tab-padding-overlay
                             'before-string "\n\n"))
       (message "No %s section in this ticket" heading)))
-  (if (fboundp 'org-fold-show-all) (org-fold-show-all) (org-show-all))
-  (zoho-desk--fold-time-log-entries)
+  (if heading
+      (progn
+        (if (fboundp 'org-fold-show-all) (org-fold-show-all) (org-show-all))
+        (zoho-desk--fold-time-log-entries))
+    (org-overview))
   (force-mode-line-update))
 
 (defun zoho-desk--fold-time-log-entries ()
